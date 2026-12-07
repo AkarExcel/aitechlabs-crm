@@ -1,0 +1,6 @@
+application/config/app-config.php
+application/cache/*
+!application/cache/index.html
+!application/cache/.htaccess
+temp/*
+!temp/index.html

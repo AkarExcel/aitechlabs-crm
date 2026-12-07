@@ -1,0 +1,174 @@
+/* AI Tech Labs Global — Brand Theme Overrides for Perfex CRM
+ * Exact Palette: Labs Ink #0A1628 | AI Blue #0057A3 | Sky Blue #00AEEF | Gold #D4AF37 | Charcoal #2C2C2C | Off-white #F7F9FC
+ */
+:root {
+  --atlg-ink: #0A1628;
+  --atlg-blue: #0057A3;
+  --atlg-blue-hover: #004685;
+  --atlg-sky: #00AEEF;
+  --atlg-gold: #D4AF37;
+  --atlg-charcoal: #2C2C2C;
+  --atlg-bg: #FFFFFF;
+  --atlg-surface: #F7F9FC;
+  --atlg-border: #DCE3EE;
+}
+
+/* Global surfaces & typography */
+body,
+body.admin,
+.admin #wrapper,
+body.login_admin,
+input, button, select, textarea {
+  font-family: "SF Pro Text", "SF Pro Display", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+}
+
+h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4 {
+  font-family: "Poppins", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--atlg-ink);
+}
+
+body,
+body.admin,
+.admin #wrapper {
+  background-color: var(--atlg-surface);
+  color: var(--atlg-charcoal);
+}
+
+/* Login page on Labs Ink */
+body.login_admin {
+  background-color: var(--atlg-ink) !important;
+  color: #FFFFFF;
+}
+body.login_admin .authentication-form-wrapper h1,
+body.login_admin .authentication-form-wrapper p {
+  color: #FFFFFF !important;
+}
+body.login_admin .authentication-form-wrapper .tw-bg-white {
+  border-top: 3px solid var(--atlg-gold);
+  border-radius: 12px;
+}
+
+/* Links */
+a {
+  color: var(--atlg-blue);
+}
+a:hover,
+a:focus {
+  color: var(--atlg-blue-hover);
+}
+
+/* Primary buttons & quick-create accents */
+.btn-primary,
+.tw-bg-primary-600 {
+  background-color: var(--atlg-blue) !important;
+  border-color: var(--atlg-blue) !important;
+  color: #FFFFFF !important;
+}
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary:active,
+.btn-primary.active,
+.hover\:tw-bg-primary-700:hover {
+  background-color: var(--atlg-blue-hover) !important;
+  border-color: var(--atlg-blue-hover) !important;
+  color: #FFFFFF !important;
+}
+.btn-info {
+  background-color: var(--atlg-sky) !important;
+  border-color: var(--atlg-sky) !important;
+  color: var(--atlg-ink) !important;
+}
+
+/* Admin top header & dark Labs Ink sidebar */
+.admin #header {
+  background: var(--atlg-bg);
+  border-bottom: 1px solid var(--atlg-border);
+}
+.admin .navbar-nav > li > a,
+.admin .navbar-nav > li > a > span > i,
+.admin button.hide-menu {
+  color: var(--atlg-ink);
+}
+.admin .sidebar {
+  background: var(--atlg-ink);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+.admin #side-menu li a,
+.admin #setup-menu li a,
+.admin #side-menu li a i.menu-icon,
+.admin #setup-menu li a i.menu-icon {
+  color: rgba(255, 255, 255, 0.85);
+}
+.admin #side-menu li.active > a,
+.admin #setup-menu li.active > a,
+.admin #side-menu li > a:hover,
+.admin #side-menu li > a:focus,
+.admin #setup-menu li > a:hover,
+.admin #setup-menu li > a:focus {
+  background: var(--atlg-blue);
+  color: #FFFFFF;
+}
+.admin #side-menu li.active > a i.menu-icon,
+.admin #side-menu li > a:hover i.menu-icon,
+.admin #side-menu li > a:focus i.menu-icon,
+.admin #setup-menu li.active > a i.menu-icon,
+.admin #setup-menu li > a:hover i.menu-icon,
+.admin #setup-menu li > a:focus i.menu-icon {
+  color: #FFFFFF;
+}
+.admin .sidebar .nav-second-level li a {
+  color: rgba(255, 255, 255, 0.78);
+}
+.admin .sidebar .nav-second-level li.active > a,
+.admin .sidebar .nav-second-level li > a:hover {
+  color: var(--atlg-sky);
+  background: rgba(255, 255, 255, 0.06);
+}
+.admin .sidebar .dropdown-menu {
+  background: #FFFFFF;
+  color: var(--atlg-charcoal);
+  border: 1px solid var(--atlg-border);
+}
+.admin .sidebar .dropdown-menu > li > a {
+  color: var(--atlg-charcoal);
+}
+.admin .sidebar .dropdown-menu > li > a:hover {
+  background: var(--atlg-surface);
+  color: var(--atlg-blue);
+}
+
+/* Cards, panels, tabs & progress bars */
+.panel_s > .panel-body {
+  border-radius: 12px;
+  border-color: var(--atlg-border);
+}
+.nav-tabs > li.active > a,
+.nav-tabs > li.active > a:focus,
+.nav-tabs > li.active > a:hover {
+  color: var(--atlg-blue);
+  border-bottom: 2px solid var(--atlg-blue);
+}
+.progress-bar-primary,
+.progress-bar-info {
+  background-color: var(--atlg-blue);
+}
+
+/* Client portal navbar & footer */
+.customers .navbar-default {
+  background: var(--atlg-bg);
+  border-bottom: 1px solid var(--atlg-border);
+}
+.customers .navbar-default .navbar-nav > li > a {
+  color: var(--atlg-ink);
+}
+.customers .navbar-default .navbar-nav > .active > a,
+.customers .navbar-default .navbar-nav > .active > a:hover,
+.customers .navbar-default .navbar-nav > li > a:hover {
+  background: var(--atlg-surface);
+  color: var(--atlg-blue);
+}
+.customers footer {
+  background: var(--atlg-ink);
+  color: rgba(255, 255, 255, 0.75);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
