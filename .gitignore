@@ -4,3 +4,8 @@ application/cache/*
 !application/cache/.htaccess
 temp/*
 !temp/index.html
+.env
+.env.*
+!.env.example
+error_log
+php_errorlog

@@ -1,0 +1,212 @@
+name: CI & Deploy to Namecheap cPanel
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview rsync changes without modifying the Namecheap server
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-namecheap-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI Checks (PHP 8.2 & Assets)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard against committed secrets or live config
+        run: |
+          if [ -f "application/config/app-config.php" ]; then
+            echo "::error::application/config/app-config.php must never be committed to Git."
+            exit 1
+          fi
+          env_files=$(find . -maxdepth 2 \( -name '.env' -o -name '.env.*' \) ! -name '.env.example')
+          if [ -n "$env_files" ]; then
+            echo "::error::Environment (.env) file detected: $env_files"
+            exit 1
+          fi
+          if grep -rn --exclude-dir=.git --exclude-dir=.github --exclude-dir=application/vendor --exclude='*.md' -E "BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY" .; then
+            echo "::error::Private key material detected in repository."
+            exit 1
+          fi
+
+      - name: Verify deploy exclusion safety rules
+        run: |
+          test -f .deployignore
+          for required in "application/config/app-config.php" "modules/hrm/" "uploads/" "media/" "temp/" "application/cache/" ".htaccess"; do
+            if ! tr -d '\r' < .deployignore | grep -Fxq "$required"; then
+              echo "::error::Missing required protection rule '$required' in .deployignore"
+              exit 1
+            fi
+          done
+
+      - name: Set up PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          tools: none
+
+      - name: PHP 8.2 syntax lint (excluding vendor)
+        run: |
+          set -euo pipefail
+          find . -path ./application/vendor -prune -o -name '*.php' -print0 \
+            | xargs -0 -n1 -P4 php -l >/dev/null
+          echo "All project PHP files passed PHP 8.2 syntax lint."
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: JavaScript syntax check
+        run: |
+          set -euo pipefail
+          for file in assets/js/*.js; do
+            case "$file" in
+              *.min.js) continue ;;
+            esac
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+  deploy:
+    name: Deploy to Namecheap cPanel
+    needs: ci
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Namecheap deployment secrets
+        env:
+          CPANEL_SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          CPANEL_SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          CPANEL_DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
+        run: |
+          missing=0
+          for var in CPANEL_SSH_HOST CPANEL_SSH_USER CPANEL_SSH_KEY CPANEL_DEPLOY_PATH; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Missing required GitHub Secret: $var (see DEPLOYMENT.md)"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Configure SSH connection
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '21098' }}
+          SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.CPANEL_SSH_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Ensure remote directories exist
+        if: inputs.dry_run != true
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '21098' }}
+          DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
+        run: |
+          TARGET_PATH="${DEPLOY_PATH%/}"
+          REMOTE_EXPR=$(printf '%q' "$TARGET_PATH")
+          if [[ "$TARGET_PATH" == "~/"* ]]; then
+            REMOTE_EXPR="\$HOME/$(printf '%q' "${TARGET_PATH#\~/}")"
+          elif [[ "$TARGET_PATH" == "~" ]]; then
+            REMOTE_EXPR="\$HOME"
+          fi
+          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+            "mkdir -p ${REMOTE_EXPR} ${REMOTE_EXPR}/uploads ${REMOTE_EXPR}/media ${REMOTE_EXPR}/temp ${REMOTE_EXPR}/application/cache ${REMOTE_EXPR}/application/logs"
+
+      - name: Sync application files to Namecheap cPanel
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '21098' }}
+          DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          TARGET_PATH="${DEPLOY_PATH%/}/"
+          tr -d '\r' < .deployignore > /tmp/deployignore
+          RSYNC_FLAGS=(-rlptz --no-owner --no-group --checksum --delete --chmod=D755,F644 --exclude-from=/tmp/deployignore)
+          if [ "$DRY_RUN" = "true" ]; then
+            RSYNC_FLAGS+=(--dry-run --itemize-changes)
+            echo "Running in DRY RUN mode (no remote files will be changed)."
+          fi
+          rsync "${RSYNC_FLAGS[@]}" \
+            -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o BatchMode=yes" \
+            ./ "$SSH_USER@$SSH_HOST:$TARGET_PATH"
+          rm -f /tmp/deployignore
+
+      - name: Verify live server config & permissions
+        if: inputs.dry_run != true
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '21098' }}
+          DEPLOY_PATH: ${{ secrets.CPANEL_DEPLOY_PATH }}
+        run: |
+          TARGET_PATH="${DEPLOY_PATH%/}"
+          REMOTE_EXPR=$(printf '%q' "$TARGET_PATH")
+          if [[ "$TARGET_PATH" == "~/"* ]]; then
+            REMOTE_EXPR="\$HOME/$(printf '%q' "${TARGET_PATH#\~/}")"
+          elif [[ "$TARGET_PATH" == "~" ]]; then
+            REMOTE_EXPR="\$HOME"
+          fi
+          ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" -o BatchMode=yes "$SSH_USER@$SSH_HOST" "
+            if [ ! -f ${REMOTE_EXPR}/application/config/app-config.php ]; then
+              echo '::warning::application/config/app-config.php was not found on the server. Upload or configure it from app-config-sample.php.'
+            fi
+            if [ ! -f ${REMOTE_EXPR}/.htaccess ]; then
+              echo '::warning::.htaccess was not found on the server. Upload the repo .htaccess and keep cPanel MultiPHP rules intact.'
+            fi
+          "
+
+      - name: Optional HTTP health check
+        if: inputs.dry_run != true && secrets.APP_HEALTHCHECK_URL != ''
+        env:
+          HEALTH_URL: ${{ secrets.APP_HEALTHCHECK_URL }}
+        run: |
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTH_URL")
+          echo "Health check $HEALTH_URL returned HTTP $STATUS"
+          if [ "$STATUS" -ge 500 ]; then
+            echo "::error::Deployment health check returned HTTP $STATUS"
+            exit 1
+          fi
+
+      - name: Clean up temporary SSH credentials
+        if: always()
+        run: rm -f ~/.ssh/id_deploy ~/.ssh/known_hosts
