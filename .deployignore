@@ -28,6 +28,7 @@ error_log
 php_errorlog
 
 # Live Perfex CRM configuration, runtime directories & server-only modules
+/install/
 application/config/app-config.php
 application/cache/
 application/logs/

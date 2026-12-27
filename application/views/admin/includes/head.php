@@ -15,6 +15,15 @@
     </title>
 
     <?= app_compile_css(); ?>
+    <script>
+        (function() {
+            try {
+                var savedTheme = localStorage.getItem('atlg_theme');
+                var theme = savedTheme === 'dark' ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', theme);
+            } catch (e) {}
+        })();
+    </script>
     <?php render_admin_js_variables(); ?>
 
     <script>

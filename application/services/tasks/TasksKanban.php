@@ -31,7 +31,28 @@ class TasksKanban extends AbstractKanban
         return $this->tapQuery(function ($status, $ci) use ($projectId) {
             if ($projectId) {
                 $ci->db->where('rel_type', 'project')
-                    ->where('rel_id', $projectId);
+                    ->where('rel_id', (int) $projectId);
+            }
+        });
+    }
+
+    public function withFilters($priority = null, $assignee = null, bool $myTasks = false): TasksKanban
+    {
+        if (!$priority && !$assignee && !$myTasks) {
+            return $this;
+        }
+
+        return $this->tapQuery(function ($status, $ci) use ($priority, $assignee, $myTasks) {
+            if ($priority && is_numeric($priority)) {
+                $ci->db->where('priority', (int) $priority);
+            }
+            if ($myTasks) {
+                $ci->db->where(db_prefix() . 'tasks.id IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned WHERE staffid = ' . (int) get_staff_user_id() . ')', null, false);
+            }
+            if ($assignee === 'unassigned') {
+                $ci->db->where(db_prefix() . 'tasks.id NOT IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned)', null, false);
+            } elseif ($assignee && is_numeric($assignee)) {
+                $ci->db->where(db_prefix() . 'tasks.id IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned WHERE staffid = ' . (int) $assignee . ')', null, false);
             }
         });
     }

@@ -113,6 +113,12 @@
                     <i class="fa fa-chevron-down fa-lg"></i>
                 </button>
                 <ul class="mobile-icon-menu tw-inline-flex tw-mt-5">
+                    <li class="header-theme-toggle ltr:tw-mr-3 rtl:tw-ml-3">
+                        <a href="#" class="atlg-theme-toggle" data-theme-toggle role="button" aria-label="Toggle dark mode" aria-pressed="false" title="Toggle light/dark mode">
+                            <i class="fa-regular fa-moon fa-lg atlg-theme-icon-dark" aria-hidden="true"></i>
+                            <i class="fa-regular fa-sun fa-lg atlg-theme-icon-light" aria-hidden="true"></i>
+                        </a>
+                    </li>
                     <?php
                // To prevent not loading the timers twice
             if (is_mobile()) { ?>
@@ -192,6 +198,15 @@
                     </a>
                 </li>
                 <?php } ?>
+
+                <li class="icon header-theme-toggle">
+                    <a href="#" class="atlg-theme-toggle" data-theme-toggle role="button"
+                        aria-label="Toggle dark mode" aria-pressed="false"
+                        data-toggle="tooltip" title="Dark / Light mode" data-placement="bottom">
+                        <i class="fa-regular fa-moon fa-lg atlg-theme-icon-dark tw-shrink-0" aria-hidden="true"></i>
+                        <i class="fa-regular fa-sun fa-lg atlg-theme-icon-light tw-shrink-0" aria-hidden="true"></i>
+                    </a>
+                </li>
 
                 <li class="icon header-todo">
                     <a href="<?= admin_url('todo'); ?>"

@@ -43,4 +43,37 @@ if (get_option('pusher_realtime_notifications') == 1) { ?>
     });
 </script>
 <?php } ?>
+<script>
+    (function() {
+        function syncThemeButtons(theme) {
+            var isDark = theme === 'dark';
+            var label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+            var buttons = document.querySelectorAll('[data-theme-toggle]');
+            for (var i = 0; i < buttons.length; i++) {
+                buttons[i].setAttribute('aria-pressed', isDark ? 'true' : 'false');
+                buttons[i].setAttribute('aria-label', label);
+                buttons[i].setAttribute('data-original-title', label);
+                if (!buttons[i].hasAttribute('data-toggle')) {
+                    buttons[i].setAttribute('title', label);
+                }
+            }
+        }
+
+        var initial = document.documentElement.getAttribute('data-theme') || 'light';
+        syncThemeButtons(initial);
+
+        document.addEventListener('click', function(e) {
+            var toggle = e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
+            if (!toggle) return;
+            e.preventDefault();
+            var current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            var next = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try {
+                localStorage.setItem('atlg_theme', next);
+            } catch (err) {}
+            syncThemeButtons(next);
+        });
+    })();
+</script>
 <?php app_admin_footer(); ?>

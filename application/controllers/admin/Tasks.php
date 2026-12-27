@@ -28,6 +28,7 @@ class Tasks extends AdminController
     public function list_tasks($id = '')
     {
         close_setup_menu();
+        add_calendar_assets();
         // If passed from url
         $data['custom_view'] = $this->input->get('custom_view') ? $this->input->get('custom_view') : '';
         $data['taskid']      = $id;
@@ -36,17 +37,598 @@ class Tasks extends AdminController
             $this->switch_kanban(0, true);
         }
 
-        $data['switch_kanban'] = false;
-        $data['bodyclass']     = 'tasks-page';
-
-        if ($this->session->userdata('tasks_kanban_view') == 'true') {
-            $data['switch_kanban'] = true;
-            $data['bodyclass']     = 'tasks-page kan-ban-body';
+        $requestedView = $this->input->get('view');
+        if (in_array($requestedView, ['list', 'board', 'calendar', 'table'], true)) {
+            $this->session->set_userdata([
+                'tasks_view_mode'   => $requestedView,
+                'tasks_kanban_view' => $requestedView === 'board' ? 'true' : 'false',
+            ]);
         }
 
-        $data['title'] = _l('tasks');
-        $data['tasks_table'] = App_table::find('tasks');
+        $viewMode = $this->session->userdata('tasks_view_mode');
+        if (!in_array($viewMode, ['list', 'board', 'calendar', 'table'], true)) {
+            $viewMode = $this->session->userdata('tasks_kanban_view') == 'true' ? 'board' : 'list';
+        } elseif ($this->session->userdata('tasks_kanban_view') == 'true' && !$requestedView) {
+            $viewMode = 'board';
+        }
+
+        $data['switch_kanban']   = $viewMode === 'board';
+        $data['view_mode']       = $viewMode;
+        $data['bodyclass']       = $viewMode === 'board' ? 'tasks-page kan-ban-body' : 'tasks-page';
+        $data['title']           = _l('tasks');
+        $data['tasks_table']     = App_table::find('tasks');
+        $data['task_statuses']   = $this->tasks_model->get_statuses();
+        $data['task_priorities'] = get_tasks_priorities();
+        $data['staff_members']   = $this->staff_model->get('', ['active' => 1]);
         $this->load->view('admin/tasks/manage', $data);
+    }
+
+    public function switch_view($mode = 'list')
+    {
+        if (!in_array($mode, ['list', 'board', 'calendar', 'table'], true)) {
+            $mode = 'list';
+        }
+
+        $this->session->set_userdata([
+            'tasks_view_mode'   => $mode,
+            'tasks_kanban_view' => $mode === 'board' ? 'true' : 'false',
+        ]);
+
+        if ($this->input->is_ajax_request()) {
+            echo json_encode(['success' => true, 'view_mode' => $mode]);
+            return;
+        }
+
+        redirect(previous_url() ?: admin_url('tasks'));
+    }
+
+    public function clickup_list()
+    {
+        if (!$this->input->is_ajax_request()) {
+            show_404();
+        }
+
+        $groupBy       = $this->input->get('group_by') ?: 'status';
+        $search        = trim((string) $this->input->get('search'));
+        $statusFilter  = $this->input->get('status');
+        $priorityFilter = $this->input->get('priority');
+        $assigneeFilter = $this->input->get('assignee');
+        $myTasks       = $this->input->get('my_tasks') == '1';
+        $hideCompleted = $this->input->get('hide_completed') == '1';
+        $projectId     = $this->input->get('project_id');
+        $sortBy        = $this->input->get('sort_by') ?: 'duedate';
+        $sortDir       = strtoupper((string) $this->input->get('sort_dir')) === 'DESC' ? 'DESC' : 'ASC';
+
+        $allowedSorts = [
+            'id'        => db_prefix() . 'tasks.id',
+            'name'      => db_prefix() . 'tasks.name',
+            'status'    => db_prefix() . 'tasks.status',
+            'priority'  => db_prefix() . 'tasks.priority',
+            'startdate' => db_prefix() . 'tasks.startdate',
+            'duedate'   => db_prefix() . 'tasks.duedate',
+            'dateadded' => db_prefix() . 'tasks.dateadded',
+        ];
+        $orderColumn = $allowedSorts[$sortBy] ?? db_prefix() . 'tasks.duedate';
+
+        $staffId = get_staff_user_id();
+
+        $this->db->select(
+            db_prefix() . 'tasks.id,'
+            . db_prefix() . 'tasks.name,'
+            . db_prefix() . 'tasks.status,'
+            . db_prefix() . 'tasks.priority,'
+            . db_prefix() . 'tasks.startdate,'
+            . db_prefix() . 'tasks.duedate,'
+            . db_prefix() . 'tasks.dateadded,'
+            . db_prefix() . 'tasks.rel_type,'
+            . db_prefix() . 'tasks.rel_id,'
+            . db_prefix() . 'tasks.recurring,'
+            . db_prefix() . 'tasks.billed,'
+            . tasks_rel_name_select_query() . ' as rel_name,'
+            . get_sql_select_task_asignees_full_names() . ' as assignees,'
+            . get_sql_select_task_assignees_ids() . ' as assignees_ids,'
+            . get_sql_select_task_total_checklist_items() . ','
+            . get_sql_select_task_total_finished_checklist_items() . ','
+            . '(SELECT GROUP_CONCAT(name SEPARATOR ",") FROM ' . db_prefix() . 'taggables JOIN ' . db_prefix() . 'tags ON ' . db_prefix() . 'taggables.tag_id = ' . db_prefix() . 'tags.id WHERE rel_id = ' . db_prefix() . 'tasks.id AND rel_type="task" ORDER BY tag_order ASC) as tags,'
+            . '(SELECT COUNT(id) FROM ' . db_prefix() . 'task_comments WHERE taskid=' . db_prefix() . 'tasks.id) as total_comments,'
+            . '(SELECT COUNT(id) FROM ' . db_prefix() . 'files WHERE rel_id=' . db_prefix() . 'tasks.id AND rel_type="task") as total_files,'
+            . '(SELECT MAX(id) FROM ' . db_prefix() . 'taskstimers WHERE task_id=' . db_prefix() . 'tasks.id AND staff_id=' . $staffId . ' AND end_time IS NULL) as active_timer_id,'
+            . '(SELECT staffid FROM ' . db_prefix() . 'task_assigned WHERE taskid=' . db_prefix() . 'tasks.id AND staffid=' . $staffId . ' LIMIT 1) as current_user_is_assigned,'
+            . '(SELECT CASE WHEN addedfrom=' . $staffId . ' AND is_added_from_contact=0 THEN 1 ELSE 0 END) as current_user_is_creator'
+        );
+        $this->db->from(db_prefix() . 'tasks');
+
+        $this->applyClickupTaskFilters([
+            'project_id'                => $projectId,
+            'my_tasks'                  => $myTasks,
+            'hide_completed'            => $hideCompleted,
+            'status'                    => $statusFilter,
+            'priority'                  => $priorityFilter,
+            'assignee'                  => $assigneeFilter,
+            'search'                    => $search,
+            'respect_hide_project_flag' => true,
+        ], true);
+
+        if ($sortBy === 'duedate') {
+            $this->db->order_by('CASE WHEN ' . db_prefix() . 'tasks.duedate IS NULL THEN 1 ELSE 0 END', 'ASC', false);
+        }
+        $this->db->order_by($orderColumn, $sortDir);
+        $this->db->order_by(db_prefix() . 'tasks.kanban_order', 'ASC');
+
+        $rows = $this->db->get()->result_array();
+
+        $hasEdit   = staff_can('edit', 'tasks');
+        $hasDelete = staff_can('delete', 'tasks');
+        $today     = date('Y-m-d');
+
+        $statusesMap = [];
+        foreach ($this->tasks_model->get_statuses() as $st) {
+            $statusesMap[$st['id']] = $st;
+        }
+        $prioritiesMap = [];
+        foreach (get_tasks_priorities() as $pr) {
+            $prioritiesMap[$pr['id']] = $pr;
+        }
+
+        $tasks = [];
+        foreach ($rows as $row) {
+            $assigneeList = [];
+            if (!empty($row['assignees_ids'])) {
+                $ids   = explode(',', $row['assignees_ids']);
+                $names = explode(',', (string) $row['assignees']);
+                foreach ($ids as $idx => $aId) {
+                    $aId = trim($aId);
+                    if ($aId !== '') {
+                        $assigneeList[] = [
+                            'id'        => (int) $aId,
+                            'full_name' => trim($names[$idx] ?? ''),
+                            'avatar'    => staff_profile_image_url($aId, 'small'),
+                        ];
+                    }
+                }
+            }
+
+            $relName = '';
+            $relLink = '';
+            if (!empty($row['rel_name'])) {
+                $relName = task_rel_name($row['rel_name'], $row['rel_id'], $row['rel_type']);
+                $relLink = task_rel_link($row['rel_id'], $row['rel_type']);
+            }
+
+            $tags = !empty($row['tags']) ? array_values(array_filter(array_map('trim', explode(',', $row['tags'])))) : [];
+            $isOverdue = !empty($row['duedate']) && $row['duedate'] < $today && (int) $row['status'] !== Tasks_model::STATUS_COMPLETE;
+            $statusInfo = $statusesMap[$row['status']] ?? ['id' => $row['status'], 'name' => '', 'color' => '#64748b'];
+            $priorityInfo = $prioritiesMap[$row['priority']] ?? ['id' => $row['priority'], 'name' => '', 'color' => '#64748b'];
+
+            $tasks[] = [
+                'id'                              => (int) $row['id'],
+                'name'                            => $row['name'],
+                'status'                          => (int) $row['status'],
+                'status_name'                     => $statusInfo['name'],
+                'status_color'                    => $statusInfo['color'],
+                'priority'                        => (int) $row['priority'],
+                'priority_name'                   => $priorityInfo['name'],
+                'priority_color'                  => $priorityInfo['color'],
+                'startdate'                       => $row['startdate'],
+                'startdate_formatted'             => $row['startdate'] ? _d($row['startdate']) : '',
+                'duedate'                         => $row['duedate'],
+                'duedate_formatted'               => $row['duedate'] ? _d($row['duedate']) : '',
+                'is_overdue'                      => $isOverdue,
+                'rel_type'                        => $row['rel_type'],
+                'rel_id'                          => $row['rel_id'],
+                'rel_name'                        => $relName,
+                'rel_link'                        => $relLink,
+                'recurring'                       => (int) $row['recurring'] === 1,
+                'billed'                          => (int) $row['billed'] === 1,
+                'assignees'                       => $assigneeList,
+                'tags'                            => $tags,
+                'total_checklist_items'           => (int) $row['total_checklist_items'],
+                'total_finished_checklist_items'  => (int) $row['total_finished_checklist_items'],
+                'total_comments'                  => (int) $row['total_comments'],
+                'total_files'                     => (int) $row['total_files'],
+                'active_timer_id'                 => $row['active_timer_id'] ? (int) $row['active_timer_id'] : null,
+                'current_user_is_assigned'        => !empty($row['current_user_is_assigned']),
+                'current_user_is_creator'         => (int) $row['current_user_is_creator'] === 1,
+                'can_edit'                        => $hasEdit,
+                'can_delete'                      => $hasDelete,
+                'can_change_status'               => (!empty($row['current_user_is_assigned']) || (int) $row['current_user_is_creator'] === 1 || $hasEdit),
+            ];
+        }
+
+        $groups = [];
+        if ($groupBy === 'status') {
+            foreach ($this->tasks_model->get_statuses() as $st) {
+                $groups[$st['id']] = [
+                    'key'     => (string) $st['id'],
+                    'label'   => $st['name'],
+                    'color'   => $st['color'],
+                    'status'  => (int) $st['id'],
+                    'tasks'   => [],
+                ];
+            }
+            foreach ($tasks as $t) {
+                $k = $t['status'];
+                if (!isset($groups[$k])) {
+                    $groups[$k] = ['key' => (string) $k, 'label' => $t['status_name'], 'color' => $t['status_color'], 'status' => $k, 'tasks' => []];
+                }
+                $groups[$k]['tasks'][] = $t;
+            }
+            $groups = array_values($groups);
+        } elseif ($groupBy === 'priority') {
+            foreach (array_reverse(get_tasks_priorities()) as $pr) {
+                $groups[$pr['id']] = [
+                    'key'      => (string) $pr['id'],
+                    'label'    => $pr['name'],
+                    'color'    => $pr['color'],
+                    'priority' => (int) $pr['id'],
+                    'tasks'    => [],
+                ];
+            }
+            foreach ($tasks as $t) {
+                $k = $t['priority'];
+                if (!isset($groups[$k])) {
+                    $groups[$k] = ['key' => (string) $k, 'label' => $t['priority_name'], 'color' => $t['priority_color'], 'priority' => $k, 'tasks' => []];
+                }
+                $groups[$k]['tasks'][] = $t;
+            }
+            $groups = array_values($groups);
+        } elseif ($groupBy === 'assignee') {
+            $unassigned = ['key' => 'unassigned', 'label' => _l('task_no_assignees'), 'color' => '#94a3b8', 'assignee' => null, 'tasks' => []];
+            foreach ($tasks as $t) {
+                if (empty($t['assignees'])) {
+                    $unassigned['tasks'][] = $t;
+                    continue;
+                }
+                foreach ($t['assignees'] as $a) {
+                    $k = 'staff_' . $a['id'];
+                    if (!isset($groups[$k])) {
+                        $groups[$k] = [
+                            'key'      => $k,
+                            'label'    => $a['full_name'],
+                            'avatar'   => $a['avatar'],
+                            'color'    => '#0057A3',
+                            'assignee' => $a['id'],
+                            'tasks'    => [],
+                        ];
+                    }
+                    $groups[$k]['tasks'][] = $t;
+                }
+            }
+            $groups = array_values($groups);
+            if (!empty($unassigned['tasks'])) {
+                $groups[] = $unassigned;
+            }
+        } else {
+            $groups[] = [
+                'key'   => 'all',
+                'label' => _l('tasks'),
+                'color' => '#0057A3',
+                'tasks' => $tasks,
+            ];
+        }
+
+        $summaryRelId   = ($projectId && is_numeric($projectId)) ? (int) $projectId : null;
+        $summaryRelType = $summaryRelId ? 'project' : null;
+
+        header('Content-Type: application/json');
+        echo json_encode([
+            'total'   => count($tasks),
+            'groups'  => $groups,
+            'summary' => tasks_summary_data($summaryRelId, $summaryRelType),
+        ]);
+    }
+
+    private function applyClickupTaskFilters(array $filters, bool $searchTagsAndDesc = true): void
+    {
+        $staffId = (int) get_staff_user_id();
+
+        if (staff_cant('view', 'tasks')) {
+            $this->db->where(get_tasks_where_string(false));
+        }
+
+        if (!empty($filters['respect_hide_project_flag'])) {
+            $this->db->where('CASE WHEN rel_type="project" AND rel_id IN (SELECT project_id FROM ' . db_prefix() . 'project_settings WHERE project_id=rel_id AND name="hide_tasks_on_main_tasks_table" AND value=1) THEN rel_type != "project" ELSE 1=1 END', null, false);
+        }
+
+        $projectId = $filters['project_id'] ?? null;
+        if ($projectId && is_numeric($projectId)) {
+            $this->db->where('rel_type', 'project');
+            $this->db->where('rel_id', (int) $projectId);
+        }
+
+        if (!empty($filters['my_tasks'])) {
+            $this->db->where(db_prefix() . 'tasks.id IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned WHERE staffid = ' . $staffId . ')', null, false);
+        }
+
+        if (!empty($filters['hide_completed'])) {
+            $this->db->where('status !=', Tasks_model::STATUS_COMPLETE);
+        }
+
+        $statusFilter = $filters['status'] ?? null;
+        if ($statusFilter !== null && $statusFilter !== '') {
+            $statuses = array_filter(array_map('intval', is_array($statusFilter) ? $statusFilter : explode(',', (string) $statusFilter)));
+            if (!empty($statuses)) {
+                $this->db->where_in('status', $statuses);
+            }
+        }
+
+        $priorityFilter = $filters['priority'] ?? null;
+        if ($priorityFilter !== null && $priorityFilter !== '') {
+            $priorities = array_filter(array_map('intval', is_array($priorityFilter) ? $priorityFilter : explode(',', (string) $priorityFilter)));
+            if (!empty($priorities)) {
+                $this->db->where_in('priority', $priorities);
+            }
+        }
+
+        $assigneeFilter = $filters['assignee'] ?? null;
+        if ($assigneeFilter !== null && $assigneeFilter !== '') {
+            if ($assigneeFilter === 'unassigned') {
+                $this->db->where(db_prefix() . 'tasks.id NOT IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned)', null, false);
+            } elseif (is_numeric($assigneeFilter)) {
+                $this->db->where(db_prefix() . 'tasks.id IN (SELECT taskid FROM ' . db_prefix() . 'task_assigned WHERE staffid = ' . (int) $assigneeFilter . ')', null, false);
+            }
+        }
+
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ($search !== '') {
+            if ($searchTagsAndDesc && startsWith($search, '#')) {
+                $tagLike = $this->db->escape('%' . $this->db->escape_like_str(strafter($search, '#')) . '%');
+                $this->db->where(db_prefix() . 'tasks.id IN (SELECT rel_id FROM ' . db_prefix() . 'taggables JOIN ' . db_prefix() . 'tags ON ' . db_prefix() . 'taggables.tag_id = ' . db_prefix() . 'tags.id WHERE ' . db_prefix() . 'tags.name LIKE ' . $tagLike . " ESCAPE '!' AND " . db_prefix() . 'taggables.rel_type="task")', null, false);
+            } elseif ($searchTagsAndDesc) {
+                $likeExpr = $this->db->escape('%' . $this->db->escape_like_str($search) . '%');
+                $this->db->where('(' . db_prefix() . 'tasks.name LIKE ' . $likeExpr . " ESCAPE '!' OR " . db_prefix() . 'tasks.description LIKE ' . $likeExpr . " ESCAPE '!' OR " . db_prefix() . 'tasks.id = ' . (is_numeric($search) ? (int) $search : -1) . ')', null, false);
+            } else {
+                $likeExpr = $this->db->escape('%' . $this->db->escape_like_str($search) . '%');
+                $this->db->where(db_prefix() . 'tasks.name LIKE ' . $likeExpr . " ESCAPE '!'", null, false);
+            }
+        }
+    }
+
+    public function quick_create()
+    {
+        if (!$this->input->is_ajax_request() || !$this->input->post()) {
+            show_404();
+        }
+        if (staff_cant('create', 'tasks')) {
+            ajax_access_denied();
+        }
+
+        $name = trim((string) $this->input->post('name'));
+        if ($name === '') {
+            header('Content-Type: application/json');
+            echo json_encode(['success' => false, 'message' => _l('task_name') . ' is required']);
+            return;
+        }
+
+        $startdateInput = trim((string) $this->input->post('startdate'));
+        $duedateInput   = trim((string) $this->input->post('duedate'));
+
+        $data = [
+            'name'        => $name,
+            'description' => '',
+            'startdate'   => $startdateInput !== '' ? $startdateInput : _d(date('Y-m-d')),
+            'duedate'     => $duedateInput,
+            'priority'    => (int) ($this->input->post('priority') ?: 2),
+        ];
+
+        $projectId = $this->input->post('project_id');
+        if ($projectId && is_numeric($projectId)) {
+            $projectId = (int) $projectId;
+            if (total_rows(db_prefix() . 'projects', ['id' => $projectId]) === 0
+                || (staff_cant('view', 'projects') && !$this->projects_model->is_member($projectId))) {
+                ajax_access_denied();
+            }
+            $data['rel_type'] = 'project';
+            $data['rel_id']   = $projectId;
+        }
+
+        $assigneeId = $this->input->post('assignee');
+        if ($assigneeId && is_numeric($assigneeId)) {
+            $assigneeId = (int) $assigneeId;
+            $isActiveStaff = total_rows(db_prefix() . 'staff', ['staffid' => $assigneeId, 'active' => 1]) > 0;
+            $isProjectMember = empty($data['rel_id'])
+                || total_rows(db_prefix() . 'project_members', ['project_id' => $data['rel_id'], 'staff_id' => $assigneeId]) > 0;
+            if ($isActiveStaff && $isProjectMember) {
+                $data['assignees'] = [$assigneeId];
+            }
+        }
+
+        $id = $this->tasks_model->add($data);
+        $requestedStatus = $this->input->post('status');
+        if ($id && $requestedStatus && is_numeric($requestedStatus)) {
+            $this->tasks_model->mark_as((int) $requestedStatus, $id);
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode([
+            'success' => (bool) $id,
+            'id'      => $id,
+            'message' => $id ? _l('added_successfully', _l('task')) : _l('problem_adding', _l('task')),
+        ]);
+    }
+
+    public function quick_update($id)
+    {
+        if (!$this->input->is_ajax_request() || !$this->input->post()) {
+            show_404();
+        }
+        if (!is_numeric($id) || (int) $id <= 0) {
+            header('HTTP/1.0 404 Not Found');
+            echo json_encode(['success' => false, 'message' => 'Task not found']);
+            return;
+        }
+        $id = (int) $id;
+
+        $tasksWhere = [];
+        if (staff_cant('view', 'tasks')) {
+            $tasksWhere = get_tasks_where_string(false);
+        }
+        $task = $this->tasks_model->get($id, $tasksWhere);
+        if (!$task) {
+            header('HTTP/1.0 404 Not Found');
+            echo json_encode(['success' => false, 'message' => 'Task not found']);
+            return;
+        }
+
+        $postData = $this->input->post();
+
+        if (isset($postData['toggle_assignee'])) {
+            if (staff_cant('edit', 'tasks') && !($task->current_user_is_creator && staff_can('create', 'tasks'))) {
+                ajax_access_denied();
+            }
+            $staffId = (int) $postData['toggle_assignee'];
+            if ($staffId <= 0) {
+                header('HTTP/1.0 400 Bad Request');
+                echo json_encode(['success' => false, 'message' => 'Invalid staff member']);
+                return;
+            }
+            $this->db->where('taskid', $id);
+            $this->db->where('staffid', $staffId);
+            $existing = $this->db->get(db_prefix() . 'task_assigned')->row();
+
+            if ($existing) {
+                $success = $this->tasks_model->remove_assignee($existing->id, $id);
+            } else {
+                $isActiveStaff = total_rows(db_prefix() . 'staff', ['staffid' => $staffId, 'active' => 1]) > 0;
+                $isProjectMember = $task->rel_type !== 'project'
+                    || total_rows(db_prefix() . 'project_members', ['project_id' => (int) $task->rel_id, 'staff_id' => $staffId]) > 0;
+                if (!$isActiveStaff || !$isProjectMember) {
+                    header('HTTP/1.0 400 Bad Request');
+                    echo json_encode(['success' => false, 'message' => 'Staff member cannot be assigned to this task']);
+                    return;
+                }
+                $success = (bool) $this->tasks_model->add_task_assignees([
+                    'taskid'   => $id,
+                    'assignee' => $staffId,
+                ]);
+            }
+
+            header('Content-Type: application/json');
+            echo json_encode(['success' => (bool) $success]);
+            return;
+        }
+
+        if (staff_cant('edit', 'tasks')) {
+            ajax_access_denied();
+        }
+
+        $update = [];
+        if (isset($postData['name'])) {
+            $trimmedName = trim((string) $postData['name']);
+            if ($trimmedName !== '') {
+                $update['name'] = $trimmedName;
+            }
+        }
+        if (array_key_exists('duedate', $postData)) {
+            $rawDue = trim((string) $postData['duedate']);
+            if ($rawDue === '') {
+                $update['duedate'] = null;
+            } elseif (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawDue)) {
+                $update['duedate'] = $rawDue;
+            } else {
+                $update['duedate'] = to_sql_date($rawDue);
+            }
+        }
+        if (array_key_exists('startdate', $postData)) {
+            $rawStart = trim((string) $postData['startdate']);
+            if ($rawStart !== '') {
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawStart)) {
+                    $update['startdate'] = $rawStart;
+                } else {
+                    $update['startdate'] = to_sql_date($rawStart);
+                }
+            }
+        }
+
+        if (!empty($update)) {
+            $update = hooks()->apply_filters('before_update_task', $update, $id);
+            $this->db->where('id', $id);
+            $this->db->update(db_prefix() . 'tasks', $update);
+            hooks()->do_action('after_update_task', $id);
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode([
+            'success'  => true,
+            'taskHtml' => $this->input->get('single_task') === 'true' ? $this->get_task_data($id, true) : '',
+        ]);
+    }
+
+    public function calendar_events()
+    {
+        if (!$this->input->is_ajax_request()) {
+            show_404();
+        }
+
+        $start          = substr((string) $this->input->get('start'), 0, 10);
+        $end            = substr((string) $this->input->get('end'), 0, 10);
+        $search         = trim((string) $this->input->get('search'));
+        $statusFilter   = $this->input->get('status');
+        $priorityFilter = $this->input->get('priority');
+        $assigneeFilter = $this->input->get('assignee');
+        $myTasks        = $this->input->get('my_tasks') == '1';
+        $hideCompleted  = $this->input->get('hide_completed') == '1';
+        $projectId      = $this->input->get('project_id');
+
+        $this->db->select('id, name, status, priority, startdate, duedate');
+        $this->db->from(db_prefix() . 'tasks');
+
+        $this->applyClickupTaskFilters([
+            'project_id'     => $projectId,
+            'my_tasks'       => $myTasks,
+            'hide_completed' => $hideCompleted,
+            'status'         => $statusFilter,
+            'priority'       => $priorityFilter,
+            'assignee'       => $assigneeFilter,
+            'search'         => $search,
+        ], false);
+
+        if ($start !== '' && $end !== '') {
+            $s = $this->db->escape($start);
+            $e = $this->db->escape($end);
+            $this->db->where('(COALESCE(duedate, startdate) >= ' . $s . ' AND COALESCE(startdate, duedate) <= ' . $e . ')', null, false);
+        }
+
+        $rows = $this->db->get()->result_array();
+        $statusesMap = [];
+        foreach ($this->tasks_model->get_statuses() as $st) {
+            $statusesMap[$st['id']] = $st;
+        }
+
+        $events = [];
+        foreach ($rows as $r) {
+            if (empty($r['duedate']) && empty($r['startdate'])) {
+                continue;
+            }
+            $eventStart = $r['duedate'] ?: $r['startdate'];
+            $eventEnd   = null;
+            if (!empty($r['startdate']) && !empty($r['duedate']) && $r['duedate'] > $r['startdate']) {
+                $eventStart = $r['startdate'];
+                $eventEnd   = date('Y-m-d', strtotime($r['duedate'] . ' +1 day'));
+            }
+            $stColor = $statusesMap[$r['status']]['color'] ?? '#0057A3';
+            $item = [
+                'id'              => (int) $r['id'],
+                'title'           => $r['name'],
+                'start'           => $eventStart,
+                'allDay'          => true,
+                'backgroundColor' => $stColor,
+                'borderColor'     => $stColor,
+                'textColor'       => '#ffffff',
+                'extendedProps'   => [
+                    'status'   => (int) $r['status'],
+                    'priority' => (int) $r['priority'],
+                    'canEdit'  => staff_can('edit', 'tasks'),
+                ],
+            ];
+            if ($eventEnd !== null) {
+                $item['end'] = $eventEnd;
+            }
+            $events[] = $item;
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode($events);
     }
 
     public function table()
@@ -90,6 +672,11 @@ class Tasks extends AdminController
                 $this->input->get('sort')
             )
             ->forProject($this->input->get('project_id') ?: null)
+            ->withFilters(
+                $this->input->get('priority'),
+                $this->input->get('assignee'),
+                $this->input->get('my_tasks') == '1'
+            )
             ->page($page)->get();
 
 
