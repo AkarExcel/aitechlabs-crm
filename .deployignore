@@ -2,23 +2,23 @@
 # NOTE: rsync uses `.deployignore` so live customer uploads, config, and
 # cPanel-managed runtime files are NEVER overwritten or deleted by --delete.
 
-# Version control, CI, editor & dev tooling
-.git/
-.github/
-.gitignore
-.deployignore
-.impeccable/
-.vscode/
-.idea/
-AUDIT.md
-DEPLOYMENT.md
-README.md
-package.json
-package-lock.json
-tailwind.config.js
-webpack.mix.js
-web.config
-node_modules/
+# Version control, CI, editor & dev tooling (anchored at repo root)
+/.git/
+/.github/
+/.gitignore
+/.deployignore
+/.impeccable/
+/.vscode/
+/.idea/
+/AUDIT.md
+/DEPLOYMENT.md
+/README.md
+/package.json
+/package-lock.json
+/tailwind.config.js
+/webpack.mix.js
+/web.config
+/node_modules/
 
 # cPanel / Apache / AutoSSL server-managed files
 .htaccess

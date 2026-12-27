@@ -101,6 +101,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up PHP 8.2 for module Composer dependencies
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, xml, gd, zip
+          tools: composer
+
+      - name: Install module Composer dependencies
+        run: |
+          set -euo pipefail
+          for dir in modules/*; do
+            if [ -f "$dir/composer.json" ] && [ ! -f "$dir/vendor/autoload.php" ]; then
+              echo "Installing Composer dependencies for $dir"
+              composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --working-dir="$dir"
+            fi
+          done
+
       - name: Validate Namecheap deployment secrets
         env:
           CPANEL_SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
