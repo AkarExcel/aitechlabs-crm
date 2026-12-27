@@ -196,11 +196,15 @@ jobs:
           "
 
       - name: Optional HTTP health check
-        if: inputs.dry_run != true && secrets.APP_HEALTHCHECK_URL != ''
+        if: inputs.dry_run != true
         env:
           HEALTH_URL: ${{ secrets.APP_HEALTHCHECK_URL }}
         run: |
-          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTH_URL")
+          if [ -z "$HEALTH_URL" ]; then
+            echo "APP_HEALTHCHECK_URL secret is not set; skipping HTTP health check."
+            exit 0
+          fi
+          STATUS=$(curl -sSL -o /dev/null -w "%{http_code}" --max-time 20 "$HEALTH_URL")
           echo "Health check $HEALTH_URL returned HTTP $STATUS"
           if [ "$STATUS" -ge 500 ]; then
             echo "::error::Deployment health check returned HTTP $STATUS"
