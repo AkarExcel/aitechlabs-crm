@@ -42,7 +42,11 @@ jobs:
             echo "::error::Environment (.env) file detected: $env_files"
             exit 1
           fi
-          if grep -rn --exclude-dir=.git --exclude-dir=.github --exclude-dir=application/vendor --exclude='*.md' -E "BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY" .; then
+          key_hits=$(find . \( -path './.git' -o -path './.github' -o -path './application/vendor' -o -path './modules/*/vendor' \) -prune \
+            -o -type f ! -name '*.md' -print0 \
+            | xargs -0 -r grep -HnE "BEGIN (RSA|OPENSSH|EC|DSA) PRIVATE KEY" || true)
+          if [ -n "$key_hits" ]; then
+            echo "$key_hits"
             echo "::error::Private key material detected in repository."
             exit 1
           fi
