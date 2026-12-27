@@ -1,0 +1,174 @@
+/* E-Signature Designer & Public Signing Styles */
+.esign-designer-wrap {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+}
+.esign-sidebar {
+    width: 280px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 70px;
+}
+.esign-canvas-col {
+    flex: 1;
+    min-width: 0;
+    background: #e2e8f0;
+    padding: 16px;
+    border-radius: 6px;
+    max-height: 82vh;
+    overflow: auto;
+}
+.esign-page-wrap {
+    position: relative;
+    margin: 0 auto 20px auto;
+    background: #fff;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+    user-select: none;
+}
+.esign-page-wrap canvas,
+.esign-page-wrap img.esign-page-img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+.esign-field-box {
+    position: absolute;
+    border: 2px solid #2563eb;
+    background: rgba(37, 99, 235, 0.14);
+    border-radius: 4px;
+    cursor: move;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: #0f172a;
+    padding: 2px 6px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.esign-field-box.selected {
+    box-shadow: 0 0 0 2px #0f172a;
+    z-index: 15;
+}
+.esign-field-box .esign-field-remove {
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 16px;
+    height: 16px;
+    line-height: 15px;
+    text-align: center;
+    background: #dc2626;
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    border-bottom-left-radius: 3px;
+}
+.esign-field-box .esign-resize-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 12px;
+    height: 12px;
+    background: rgba(15, 23, 42, 0.75);
+    cursor: nwse-resize;
+    border-top-left-radius: 3px;
+}
+.esign-palette-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    margin-bottom: 6px;
+}
+.esign-palette-btn.active {
+    background: #1d4ed8;
+    color: #fff;
+    border-color: #1d4ed8;
+}
+
+/* Public signing portal */
+.esign-public-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: #fff;
+    border-bottom: 1px solid #e2e8f0;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+}
+.esign-sign-field {
+    position: absolute;
+    border: 2px dashed #2563eb;
+    background: rgba(37, 99, 235, 0.12);
+    border-radius: 4px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 2px;
+    transition: box-shadow 0.15s ease;
+}
+.esign-sign-field.filled {
+    border-style: solid;
+    border-color: #059669;
+    background: rgba(5, 150, 105, 0.08);
+}
+.esign-sign-field.readonly {
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    background: rgba(255, 255, 255, 0.7);
+    cursor: default;
+}
+.esign-sign-field.pulse {
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35);
+}
+.esign-sign-field img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+.esign-sign-field input[type="text"] {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: rgba(255, 255, 255, 0.85);
+    font-size: 12px;
+    padding: 2px 4px;
+    color: #0f172a;
+}
+.esign-sig-canvas-wrap {
+    border: 1px dashed #94a3b8;
+    border-radius: 6px;
+    background: #f8fafc;
+    overflow: hidden;
+}
+.esign-sig-canvas-wrap canvas {
+    width: 100%;
+    height: 180px;
+    display: block;
+    touch-action: none;
+}
+
+@media (max-width: 900px) {
+    .esign-designer-wrap {
+        flex-direction: column;
+    }
+    .esign-sidebar {
+        width: 100%;
+        position: static;
+    }
+    .esign-canvas-col {
+        width: 100%;
+        padding: 8px;
+        max-height: none;
+    }
+}
