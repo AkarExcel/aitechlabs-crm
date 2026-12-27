@@ -67,10 +67,10 @@ jobs:
           php-version: '8.2'
           tools: none
 
-      - name: PHP 8.2 syntax lint (excluding vendor)
+      - name: PHP 8.2 syntax lint (application, modules & entrypoints)
         run: |
           set -euo pipefail
-          find . -path ./application/vendor -prune -o -name '*.php' -print0 \
+          find ./index.php ./pipe.php ./application ./modules -path '*/vendor' -prune -o -name '*.php' -print0 \
             | xargs -0 -n1 -P4 php -l >/dev/null
           echo "All project PHP files passed PHP 8.2 syntax lint."
 
